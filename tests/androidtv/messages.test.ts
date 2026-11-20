@@ -72,6 +72,17 @@ describe('remote encoding', () => {
     const status = sub(info!, 2);
     expect(status).toBeDefined();
     expect(str(status!, 3)).toBe('news');
+    // androidtvremote2 sends start = end = the text's length (the cursor after the last character).
+    expect(int32(status!, 1)).toBe(4);
+    expect(int32(status!, 2)).toBe(4);
+  });
+
+  it('counts the cursor in characters, not UTF-16 units', () => {
+    const f = readFields(
+      encodeRemote({ kind: 'imeText', imeCounter: 1, fieldCounter: 1, text: 'café😀' }),
+    );
+    const status = sub(sub(sub(f, 21)!, 3)!, 2)!;
+    expect(int32(status, 1)).toBe(5);
   });
 });
 
@@ -111,6 +122,32 @@ describe('remote decoding', () => {
       .message(20, new ProtoWriter().message(1, new ProtoWriter().string(12, 'com.netflix.ninja')))
       .finish();
     expect(decodeRemote(b)).toEqual({ kind: 'imeKeyInject', appPackage: 'com.netflix.ninja' });
+  });
+
+  it('reads the field counters from an IME key inject, as androidtvremote2 does', () => {
+    // remote_ime_key_inject { app_info { counter: 7, app_package }, text_field_status { counter_field: 12 } }
+    const b = new ProtoWriter()
+      .message(
+        20,
+        new ProtoWriter()
+          .message(1, new ProtoWriter().varint(1, 7).string(12, 'com.google.android.youtube.tv'))
+          .message(2, new ProtoWriter().varint(1, 12).string(2, '')),
+      )
+      .finish();
+    expect(decodeRemote(b)).toEqual({
+      kind: 'imeKeyInject',
+      appPackage: 'com.google.android.youtube.tv',
+      imeCounter: 7,
+      fieldCounter: 12,
+      fieldValue: '',
+    });
+  });
+
+  it('decodes an IME show request with its field counter', () => {
+    const b = new ProtoWriter()
+      .message(22, new ProtoWriter().message(2, new ProtoWriter().varint(1, 13)))
+      .finish();
+    expect(decodeRemote(b)).toEqual({ kind: 'imeShow', fieldCounter: 13, fieldValue: '' });
   });
 
   it('decodes an IME batch edit', () => {

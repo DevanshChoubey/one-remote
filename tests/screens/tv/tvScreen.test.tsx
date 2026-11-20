@@ -209,6 +209,31 @@ describe('TvScreen', () => {
     expect(screen.getByText(t('tv.touchpadHint'))).toBeTruthy();
   });
 
+  it('opens the keyboard, filled in, when the TV focuses a text box, and only once per focus', async () => {
+    const r = await rig();
+    await renderWith(r.s, <TvScreen deviceId="tv1" />);
+    await on(r);
+    const focus = async (id: number, value: string): Promise<void> => {
+      await act(async () => {
+        r.webos.emit('tv1', { kind: 'tv', state: { power: true, textField: { id, value } } });
+      });
+    };
+    await focus(1, 'old');
+    expect(screen.getByLabelText(t('tv.keyboardField')).props.value).toBe('old');
+    await fireEvent.changeText(screen.getByLabelText(t('tv.keyboardField')), 'older');
+    await advance(300);
+    expect(r.sent()).toEqual([{ kind: 'tv.text', text: 'older' }]);
+    await fireEvent.press(screen.getByLabelText(t('tv.keyboardDone')));
+    await advance(1000);
+    // The same focus again (any later report) does not bring the sheet back.
+    await focus(1, 'older');
+    await advance(1000);
+    expect(screen.queryByLabelText(t('tv.keyboardField'))).toBeNull();
+    // A new focus does.
+    await focus(2, '');
+    expect(screen.getByLabelText(t('tv.keyboardField')).props.value).toBe('');
+  });
+
   it('opens the input sheet only after the menu has left, and plays the sheet exit', async () => {
     const r = await rig();
     await renderWith(r.s, <TvScreen deviceId="tv1" />);

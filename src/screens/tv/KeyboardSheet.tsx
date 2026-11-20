@@ -8,11 +8,13 @@ const DEBOUNCE_MS = 300;
 /** A text field whose whole content goes to the TV, 300 ms after the last change. */
 export function KeyboardSheet(props: {
   open: boolean;
+  /** The text already in the TV's box, when the TV said which one is focused. */
+  initialText?: string;
   onClosed: () => void;
   onText: (text: string) => void;
   onDone: () => void;
 }): ReactElement {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(props.initialText ?? '');
   const pending = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const onText = useRef(props.onText);
   useEffect(() => {

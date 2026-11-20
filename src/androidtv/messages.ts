@@ -25,6 +25,7 @@ const REMOTE_PING_RESPONSE = 9;
 const REMOTE_KEY_INJECT = 10;
 const REMOTE_IME_KEY_INJECT = 20;
 const REMOTE_IME_BATCH_EDIT = 21;
+const REMOTE_IME_SHOW_REQUEST = 22;
 const REMOTE_VOICE_BEGIN = 30;
 const REMOTE_VOICE_PAYLOAD = 31;
 const REMOTE_VOICE_END = 32;
@@ -43,6 +44,7 @@ const KNOWN_REMOTE = new Set([
   REMOTE_SET_VOLUME_LEVEL,
   REMOTE_IME_KEY_INJECT,
   REMOTE_IME_BATCH_EDIT,
+  REMOTE_IME_SHOW_REQUEST,
 ]);
 
 export type PairingOut =
@@ -64,7 +66,16 @@ export type RemoteIn =
   | { kind: 'ping'; val1: number }
   | { kind: 'start'; started: boolean }
   | { kind: 'volume'; level: number; max: number; muted: boolean }
-  | { kind: 'imeKeyInject'; appPackage?: string }
+  /** The focused app; with a text field focused, also its counters (androidtvremote2 reads them here). */
+  | {
+      kind: 'imeKeyInject';
+      appPackage?: string;
+      imeCounter?: number;
+      fieldCounter?: number;
+      /** The text already in the focused field. */
+      fieldValue?: string;
+    }
+  | { kind: 'imeShow'; fieldCounter?: number; fieldValue?: string }
   | { kind: 'imeBatchEdit'; imeCounter: number; fieldCounter: number }
   | { kind: 'voiceBegin'; sessionId: number; packageName?: string }
   /** The TV's own `remote_voice_payload {session_id}`: it heard the end of the speech. */
@@ -158,8 +169,8 @@ export function encodeRemote(m: RemoteOut): Uint8Array {
         .message(REMOTE_KEY_INJECT, new ProtoWriter().varint(1, m.code).varint(2, m.direction))
         .finish();
     case 'imeText': {
-      // The cursor sits after the last character, as the reference client sends it.
-      const end = [...m.text].length - 1;
+      // The cursor sits after the last character: start = end = the length, as androidtvremote2 sends it.
+      const end = [...m.text].length;
       const status = new ProtoWriter().varint(1, end).varint(2, end).string(3, m.text);
       const editInfo = new ProtoWriter().varint(1, 1).message(2, status);
       return new ProtoWriter()
@@ -223,7 +234,24 @@ export function decodeRemote(b: Uint8Array): RemoteIn {
       case REMOTE_IME_KEY_INJECT: {
         if (!body) return { kind: 'other' };
         const app = sub(body, 1);
-        return { kind: 'imeKeyInject', appPackage: app ? str(app, 12) : undefined };
+        const field = sub(body, 2);
+        const imeCounter = app ? int32(app, 1) : undefined;
+        const fieldCounter = field ? int32(field, 1) : undefined;
+        return {
+          kind: 'imeKeyInject',
+          appPackage: app ? str(app, 12) : undefined,
+          ...(imeCounter ? { imeCounter } : {}),
+          ...(field ? { fieldCounter: fieldCounter ?? 0, fieldValue: str(field, 2) ?? '' } : {}),
+        };
+      }
+      case REMOTE_IME_SHOW_REQUEST: {
+        const field = body ? sub(body, 2) : undefined;
+        if (!field) return { kind: 'imeShow' };
+        return {
+          kind: 'imeShow',
+          fieldCounter: int32(field, 1) ?? 0,
+          fieldValue: str(field, 2) ?? '',
+        };
       }
       case REMOTE_IME_BATCH_EDIT:
         if (!body) return { kind: 'other' };

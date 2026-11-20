@@ -67,6 +67,81 @@ test('text needs an open field', async () => {
   expect(tv.imeEdits).toEqual([{ imeCounter: 4, fieldCounter: 9, value: 'news' }]);
 });
 
+test('the key inject counters win over a later batch edit, as in androidtvremote2', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.openTextField(4, 9);
+  tv.batchEdit(1, 1);
+  await settle();
+  r.text('news');
+  expect(tv.imeEdits).toEqual([{ imeCounter: 4, fieldCounter: 9, value: 'news' }]);
+});
+
+test('a batch edit alone still opens the field (older boxes)', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.batchEdit(2, 3);
+  await settle();
+  r.text('a');
+  expect(tv.imeEdits).toEqual([{ imeCounter: 2, fieldCounter: 3, value: 'a' }]);
+});
+
+test('a show request moves the field counter on', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.openTextField(4, 9);
+  tv.showKeyboard(10);
+  await settle();
+  r.text('news');
+  expect(tv.imeEdits).toEqual([{ imeCounter: 4, fieldCounter: 10, value: 'news' }]);
+});
+
+test('an app switch without a text field does not open one', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.setApp('com.netflix.ninja');
+  await settle();
+  expect(() => r.text('news')).toThrow('No text field is open on the TV');
+});
+
+test('only the change goes out: the TV inserts each edit at its cursor', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.openTextField(4, 9);
+  await settle();
+  for (const t of ['s', 'st', 'str']) r.text(t);
+  expect(tv.imeEdits.map((e) => e.value)).toEqual(['s', 't', 'r']);
+  expect(tv.keys).toEqual([]);
+});
+
+test('deleting sends Backspace, and a changed middle is deleted and retyped', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.openTextField(4, 9);
+  await settle();
+  r.text('cats');
+  r.text('ca');
+  expect(tv.keys).toEqual([
+    { code: 67, direction: 3 },
+    { code: 67, direction: 3 },
+  ]);
+  r.text('cut');
+  expect(tv.keys).toHaveLength(3);
+  expect(tv.imeEdits.map((e) => e.value)).toEqual(['cats', 'ut']);
+  r.text('');
+  expect(tv.keys).toHaveLength(6);
+  expect(tv.imeEdits).toHaveLength(2);
+});
+
+test('typing starts from the text the TV already has in the field', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.openTextField(4, 9, 'old');
+  await settle();
+  r.text('older');
+  expect(tv.imeEdits.map((e) => e.value)).toEqual(['er']);
+});
+
 test('volume and app reach live, and onLive fires only on a change', async () => {
   const { tv, lan } = await trusted();
   const r = await open(lan, tv);
@@ -444,4 +519,18 @@ describe('voice', () => {
     );
     expect(() => r.endVoice(id)).not.toThrow();
   });
+});
+
+test('a focused text box reaches live, with its text, and an app switch clears it', async () => {
+  const { tv, lan } = await trusted();
+  const r = await open(lan, tv);
+  tv.openTextField(4, 9, 'old');
+  await settle();
+  expect(r.live.textField).toEqual({ id: 1, value: 'old' });
+  tv.openTextField(4, 10);
+  await settle();
+  expect(r.live.textField).toEqual({ id: 2, value: '' });
+  tv.setApp('com.netflix.ninja');
+  await settle();
+  expect(r.live.textField).toBeUndefined();
 });

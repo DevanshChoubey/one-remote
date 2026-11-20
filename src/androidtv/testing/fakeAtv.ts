@@ -18,7 +18,12 @@ export interface FakeAtv {
   setPower(on: boolean): void;
   setVolume(level: number, max: number, muted?: boolean): void;
   setApp(pkg: string): void;
-  openTextField(imeCounter: number, fieldCounter: number): void;
+  /** Focuses a text field the way a real TV says so: a key inject with the app's and the field's counters. */
+  openTextField(imeCounter: number, fieldCounter: number, value?: string): void;
+  /** A bare `remote_ime_batch_edit` with counters (what some boxes send). */
+  batchEdit(imeCounter: number, fieldCounter: number): void;
+  /** A `remote_ime_show_request` for the field with this counter. */
+  showKeyboard(fieldCounter: number): void;
   ping(val1: number): void;
   refusePairing(): void;
   rejectNextSecret(): void;
@@ -361,10 +366,27 @@ export function createFakeAtv(o: FakeAtvOpts): FakeAtv {
           .message(20, new ProtoWriter().message(1, new ProtoWriter().string(12, pkg)))
           .finish(),
       ),
-    openTextField: (imeCounter, fieldCounter) =>
+    openTextField: (imeCounter, fieldCounter, value = '') =>
+      pushRemote(
+        new ProtoWriter()
+          .message(
+            20,
+            new ProtoWriter()
+              .message(1, new ProtoWriter().varint(1, imeCounter).string(12, 'com.fake.search'))
+              .message(2, new ProtoWriter().varint(1, fieldCounter).string(2, value)),
+          )
+          .finish(),
+      ),
+    batchEdit: (imeCounter, fieldCounter) =>
       pushRemote(
         new ProtoWriter()
           .message(21, new ProtoWriter().varint(1, imeCounter).varint(2, fieldCounter))
+          .finish(),
+      ),
+    showKeyboard: (fieldCounter) =>
+      pushRemote(
+        new ProtoWriter()
+          .message(22, new ProtoWriter().message(2, new ProtoWriter().varint(1, fieldCounter)))
           .finish(),
       ),
     heardVoice: (sessionId) =>

@@ -10,7 +10,7 @@ import {
   VOICE_TRAIL_MAX_MS,
   type AtvTransport,
 } from './constants';
-import { APP_TITLES, KEYCODE_SEARCH } from './keys';
+import { APP_TITLES, KEYCODE_DEL, KEYCODE_SEARCH } from './keys';
 import { decodeRemote, encodeRemote, type RemoteIn } from './messages';
 import { FrameReader, frame } from './proto';
 
@@ -20,6 +20,8 @@ export interface AtvLive {
   volume?: number;
   muted?: boolean;
   app?: string;
+  /** The focused text box: `id` is new for each focus, `value` its text when focused. */
+  textField?: { id: number; value: string };
 }
 
 /** Errors of a connect whose TLS completed and whose peer then hung up before the session `start`. */
@@ -60,7 +62,14 @@ export class AtvRemote {
   private closed = false;
   private ownClose = false;
   private features = FEATURES;
+  /** The focused text field's counters, read as androidtvremote2 reads them: the key inject (and the
+   *  show request for the field) first, a batch edit only for what those did not give. */
   private ime: { imeCounter: number; fieldCounter: number } | undefined;
+  private imeFromInject = { ime: false, field: false };
+  /** What the focused field holds, as far as this phone knows: the TV's own value when it focused the
+   *  field, then every edit sent since. The TV inserts each edit at its cursor, so only changes go out. */
+  private fieldText = '';
+  private focusSeq = 0;
   private voiceWait: VoiceWait | undefined;
   private voiceId: number | undefined;
   private voiceBuf = new Uint8Array(0);
@@ -131,7 +140,17 @@ export class AtvRemote {
   text(value: string): void {
     if (this.closed) throw new DeviceError('notSent', 'The connection is closed');
     if (!this.ime) throw new DeviceError('notSent', NO_FIELD, 'noTextField');
-    this.write(encodeRemote({ kind: 'imeText', ...this.ime, text: value }));
+    // `value` is the whole field. The TV inserts an edit at its cursor (androidtvremote2: "inserted at
+    // the cursor"), so send Backspace for what no longer matches and insert only the new tail.
+    const had = [...this.fieldText];
+    const want = [...value];
+    let same = 0;
+    while (same < had.length && same < want.length && had[same] === want[same]) same++;
+    for (let i = same; i < had.length; i++) this.key(KEYCODE_DEL);
+    const tail = want.slice(same).join('');
+    // androidtvremote2 refuses an empty edit; the TV has no use for one.
+    if (tail !== '') this.write(encodeRemote({ kind: 'imeText', ...this.ime, text: tail }));
+    this.fieldText = value;
   }
 
   /** True when the TV accepted the voice feature in this session. */
@@ -371,10 +390,35 @@ export class AtvRemote {
       case 'imeKeyInject': {
         const title = m.appPackage === undefined ? undefined : APP_TITLES[m.appPackage];
         this.update({ app: title });
+        if (m.fieldCounter === undefined) {
+          // A new app with no text field focused: whatever field was open is gone.
+          this.ime = undefined;
+          this.imeFromInject = { ime: false, field: false };
+          this.update({ textField: undefined });
+          return;
+        }
+        this.ime = { imeCounter: m.imeCounter ?? 0, fieldCounter: m.fieldCounter };
+        this.imeFromInject = { ime: m.imeCounter !== undefined, field: m.fieldCounter !== 0 };
+        this.fieldText = m.fieldValue ?? '';
+        this.update({ textField: { id: ++this.focusSeq, value: this.fieldText } });
         return;
       }
+      case 'imeShow':
+        if (m.fieldCounter === undefined) return;
+        if (m.fieldCounter !== this.ime?.fieldCounter) {
+          this.fieldText = m.fieldValue ?? '';
+          this.update({ textField: { id: ++this.focusSeq, value: this.fieldText } });
+        }
+        this.ime = { imeCounter: this.ime?.imeCounter ?? 0, fieldCounter: m.fieldCounter };
+        this.imeFromInject.field = true;
+        return;
       case 'imeBatchEdit':
-        this.ime = { imeCounter: m.imeCounter, fieldCounter: m.fieldCounter };
+        if (!this.ime) this.fieldText = '';
+        this.ime = {
+          imeCounter: this.imeFromInject.ime && this.ime ? this.ime.imeCounter : m.imeCounter,
+          fieldCounter:
+            this.imeFromInject.field && this.ime ? this.ime.fieldCounter : m.fieldCounter,
+        };
         return;
       case 'voiceBegin': {
         const wait = this.voiceWait;
