@@ -99,8 +99,16 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
   // present a second Modal over one that is still leaving).
   const inputAfterMenu = useRef(false);
   const [keyboardText, setKeyboardText] = useState<string | undefined>(undefined);
+  // The TV has no text box open (it said so, or refused the typed text).
+  const [noField, setNoField] = useState(false);
+  // Whether the sheet is still up when a send settles (Done flushes the last text as it closes).
+  const keyboardOpen = useRef(false);
+  useEffect(() => {
+    keyboardOpen.current = keyboard;
+  }, [keyboard]);
   const openKeyboard = (initial?: string): void => {
     setKeyboardText(initial);
+    setNoField(false);
     setKeyboardMounted(true);
     setKeyboard(true);
   };
@@ -200,13 +208,15 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
     setRepairing(true);
     router.push(`/device-sheet/${deviceId}?repair=1`);
   };
-  const send = (cmd: Command): void => {
+  const send = (cmd: Command, onFail?: (e: unknown) => boolean): void => {
     hub.send(deviceId, cmd).then(
       () => {
         setProblem(null);
         setTrustLost(false);
+        if (cmd.kind === 'tv.text') setNoField(false);
       },
       (e: unknown) => {
+        if (onFail?.(e)) return;
         if (e instanceof DeviceError && e.code === 'notPaired') {
           setTrustLost(true);
           toast.show(t('tv.errNotPaired'), {
@@ -217,11 +227,20 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
         }
         toast.show(errorLine(e), {
           kind: 'error',
-          action: { label: t('common.retry'), onPress: () => send(cmd) },
+          action: { label: t('common.retry'), onPress: () => send(cmd, onFail) },
         });
       },
     );
   };
+  // With no text box on the TV the text is not sent; the sheet says so instead of a toast behind it,
+  // or a toast says so when the sheet has already closed.
+  const sendText = (text: string): void =>
+    send({ kind: 'tv.text', text }, (e) => {
+      const none = e instanceof DeviceError && e.detail === 'noTextField';
+      if (none && keyboardOpen.current) setNoField(true);
+      else if (none) toast.show(t('tv.keyboardNoField'), { kind: 'error' });
+      return none;
+    });
   const key = (k: TvKey): void => {
     if (mode === 'connecting' && k !== 'power') return;
     pressFeedback(haptics);
@@ -315,7 +334,14 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
   const [seenFocus, setSeenFocus] = useState<number | undefined>(undefined);
   if (tvField && tvField.id !== seenFocus) {
     setSeenFocus(tvField.id);
+    setNoField(false);
     if (live && !keyboardMounted) openKeyboard(tvField.value);
+  }
+  // The TV reporting that its text box went away while the sheet is open.
+  const [hadField, setHadField] = useState(tvField !== undefined);
+  if (hadField !== (tvField !== undefined)) {
+    setHadField(tvField !== undefined);
+    if (tvField === undefined && keyboard) setNoField(true);
   }
 
   // A sheet over a TV that is no longer live goes away (the typed text is still sent on close).
@@ -550,8 +576,9 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
         <KeyboardSheet
           open={keyboard}
           {...(keyboardText !== undefined ? { initialText: keyboardText } : {})}
+          noField={noField}
           onClosed={() => setKeyboardMounted(false)}
-          onText={(text) => send({ kind: 'tv.text', text })}
+          onText={sendText}
           onDone={() => setKeyboard(false)}
         />
       ) : null}

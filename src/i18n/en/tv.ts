@@ -25,6 +25,7 @@ export default {
   statusIr: 'Sent over IR',
   keyboardField: 'Type on the TV',
   keyboardDone: 'Done',
+  keyboardNoField: 'Nothing to type into on the TV. Open a search box first.',
   inputsTitle: 'Inputs',
   inputsNone: "The TV hasn't listed its inputs yet. Try again in a moment.",
   inputEmpty: '{label}, nothing connected',

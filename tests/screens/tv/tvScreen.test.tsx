@@ -1,6 +1,7 @@
 import 'react-native-gesture-handler/jestSetup';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { StyleSheet, AppState, BackHandler, Linking, Platform } from 'react-native';
+import { DeviceError } from '@/core';
 import type { Capabilities, Device, TvSetup } from '@/core';
 import type { FakeDriver } from '@/device/testing/fakeDriver';
 import { createFakeDriver } from '@/device/testing/fakeDriver';
@@ -232,6 +233,67 @@ describe('TvScreen', () => {
     // A new focus does.
     await focus(2, '');
     expect(screen.getByLabelText(t('tv.keyboardField')).props.value).toBe('');
+  });
+
+  it('says in the sheet when the TV has no text box open after typing, then clears it', async () => {
+    const r = await rig();
+    await renderWith(r.s, <TvScreen deviceId="tv1" />);
+    await on(r);
+    await fireEvent.press(screen.getByLabelText(t('tv.keyboard')));
+    expect(screen.queryByText(t('tv.keyboardNoField'))).toBeNull();
+    const realSend = r.webos.send;
+    jest
+      .spyOn(r.webos, 'send')
+      .mockImplementationOnce(() =>
+        Promise.reject(new DeviceError('notSent', 'No field', 'noTextField')),
+      );
+    await fireEvent.changeText(screen.getByLabelText(t('tv.keyboardField')), 'tom');
+    await advance(300);
+    expect(r.sent()).toEqual([]);
+    expect(screen.getByText(t('tv.keyboardNoField'))).toBeTruthy();
+    // No toast behind the sheet: the line in the sheet is the feedback.
+    expect(screen.queryByText(t('tv.errNotSent'))).toBeNull();
+    // Once the TV takes the text, the line goes away.
+    jest.spyOn(r.webos, 'send').mockImplementation(realSend);
+    await fireEvent.changeText(screen.getByLabelText(t('tv.keyboardField')), 'tomb');
+    await advance(300);
+    expect(r.sent()).toEqual([{ kind: 'tv.text', text: 'tomb' }]);
+    expect(screen.queryByText(t('tv.keyboardNoField'))).toBeNull();
+  });
+
+  it('says so with a toast when Done sends text the TV has no box for, as the sheet is gone', async () => {
+    const r = await rig();
+    await renderWith(r.s, <TvScreen deviceId="tv1" />);
+    await on(r);
+    await fireEvent.press(screen.getByLabelText(t('tv.keyboard')));
+    jest
+      .spyOn(r.webos, 'send')
+      .mockImplementation(() =>
+        Promise.reject(new DeviceError('notSent', 'No field', 'noTextField')),
+      );
+    await fireEvent.changeText(screen.getByLabelText(t('tv.keyboardField')), 'tom');
+    await fireEvent.press(screen.getByLabelText(t('tv.keyboardDone')));
+    await advance(1000);
+    expect(r.sent()).toEqual([]);
+    expect(screen.queryByLabelText(t('tv.keyboardField'))).toBeNull();
+    expect(screen.getByTestId('toast')).toHaveTextContent(t('tv.keyboardNoField'));
+  });
+
+  it('says in the sheet when the TV reports its text box closed, until a new one opens', async () => {
+    const r = await rig();
+    await renderWith(r.s, <TvScreen deviceId="tv1" />);
+    await on(r);
+    await act(async () => {
+      r.webos.emit('tv1', { kind: 'tv', state: { power: true, textField: { id: 1, value: '' } } });
+    });
+    expect(screen.getByLabelText(t('tv.keyboardField'))).toBeTruthy();
+    expect(screen.queryByText(t('tv.keyboardNoField'))).toBeNull();
+    await on(r);
+    expect(screen.getByText(t('tv.keyboardNoField'))).toBeTruthy();
+    await act(async () => {
+      r.webos.emit('tv1', { kind: 'tv', state: { power: true, textField: { id: 2, value: '' } } });
+    });
+    expect(screen.queryByText(t('tv.keyboardNoField'))).toBeNull();
   });
 
   it('opens the input sheet only after the menu has left, and plays the sheet exit', async () => {
