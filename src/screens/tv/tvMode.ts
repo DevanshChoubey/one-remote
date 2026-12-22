@@ -24,3 +24,19 @@ export function tvMode(v: DeviceView | null, env: TvModeEnv): TvMode {
   if (reported === false) return 'off';
   return env.now - env.openedAt < CONNECTING_MS ? 'connecting' : 'unreachable';
 }
+
+/**
+ * When `tvMode` next changes with the clock alone (the connecting or wake window ends), or
+ * `undefined` when only a new report can change it. The screen wakes once then, not every second.
+ */
+export function nextChangeAt(v: DeviceView | null, env: TvModeEnv): number | undefined {
+  const reported = v?.state?.kind === 'tv' ? v.state.state.power : undefined;
+  if (reported === true) return undefined;
+  const end =
+    env.wakeSentAt !== undefined
+      ? env.wakeSentAt + WAKE_MS
+      : reported === false
+        ? undefined
+        : env.openedAt + CONNECTING_MS;
+  return end !== undefined && env.now < end ? end : undefined;
+}

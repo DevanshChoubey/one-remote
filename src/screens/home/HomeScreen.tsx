@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import type { ReactElement } from 'react';
 import { t } from '@/i18n';
 import {
@@ -22,6 +23,9 @@ import { useHome } from './useHome';
 export function HomeScreen(): ReactElement {
   const router = useRouter();
   const home = useHome();
+  // Stable, so a memoised card does not re-render just because Home did.
+  const open = useCallback((id: string) => router.push(`/device/${id}`), [router]);
+  const settings = useCallback((id: string) => router.push(`/device-sheet/${id}`), [router]);
   const empty = home.loaded && home.deviceCount === 0;
   // Damaged data is never shown as an empty home: that would invite adding devices over it.
   const bare = empty || home.corrupt;
@@ -153,16 +157,16 @@ export function HomeScreen(): ReactElement {
                     key={card.view.device.id}
                     card={card}
                     index={(starts[si] ?? 0) + ci}
-                    onOpen={(id) => router.push(`/device/${id}`)}
-                    onSettings={(id) => router.push(`/device-sheet/${id}`)}
+                    onOpen={open}
+                    onSettings={settings}
                   />
                 ) : (
                   <DeviceCard
                     key={card.view.device.id}
                     card={card}
                     index={(starts[si] ?? 0) + ci}
-                    onOpen={(id) => router.push(`/device/${id}`)}
-                    onSettings={(id) => router.push(`/device-sheet/${id}`)}
+                    onOpen={open}
+                    onSettings={settings}
                     onTogglePower={home.togglePower}
                   />
                 ),

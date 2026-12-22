@@ -36,7 +36,7 @@ import type { TvStatus } from './TvBar';
 import { TvMenu } from './TvMenu';
 import type { Pad } from './TvMenu';
 import { TvOffPanel } from './TvOffPanel';
-import { tvMode } from './tvMode';
+import { nextChangeAt, tvMode } from './tvMode';
 import { UnreachablePanel } from './UnreachablePanel';
 import { wakeHintKey } from './wakeHint';
 import { usePreferences } from './usePreferences';
@@ -183,20 +183,25 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
     if (!watching) return;
     // Refresh at once on resume, so the first frame never uses a stale clock.
     const first = setTimeout(() => setNow(nowMs()), 0);
-    const id = setInterval(() => setNow(nowMs()), 1000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
+    return () => clearTimeout(first);
   }, [watching]);
 
   const onWifi = network.type === undefined || network.type === Network.NetworkStateType.WIFI;
-  const mode = tvMode(view, {
+  const modeEnv = {
     onWifi,
     openedAt,
     ...(wakeSentAt !== undefined ? { wakeSentAt } : {}),
     now,
-  });
+  };
+  const mode = tvMode(view, modeEnv);
+  // The clock only matters until the connecting or wake window ends: one timer for that moment,
+  // not a whole-screen render every second.
+  const deadline = watching ? nextChangeAt(view, modeEnv) : undefined;
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const id = setTimeout(() => setNow(Math.max(nowMs(), deadline)), deadline - nowMs());
+    return () => clearTimeout(id);
+  }, [deadline]);
   const caps = view?.capabilities.tv;
   const canTurnOn = caps?.powerOn !== false;
   const brandKind = (device ? tvLinkOf(device)?.kind : undefined) ?? 'webos';

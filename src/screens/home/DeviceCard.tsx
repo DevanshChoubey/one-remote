@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ReactElement } from 'react';
 import { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { t } from '@/i18n';
@@ -7,6 +8,7 @@ import type { DeviceKind } from '@/core';
 import type { IconName } from '@/ui';
 import { mixColor } from '@/ui/primitives/Touchable';
 import { cardSummary } from './summary';
+import { sameCardProps } from './useHome';
 import type { HomeCard } from './useHome';
 
 export interface DeviceCardProps {
@@ -22,7 +24,8 @@ const TILE: Record<DeviceKind, IconName> = { tv: 'tv', ac: 'ac', fan: 'fan', aer
 /** The mock's `.card:has(.opn:active)`: the whole card scales and darkens one step. */
 const PRESS_SCALE = 0.985;
 
-export function DeviceCard(props: DeviceCardProps): ReactElement {
+/** Memoised by what the card shows (see `sameCardProps`). */
+export const DeviceCard = memo(function DeviceCard(props: DeviceCardProps): ReactElement {
   const theme = useTheme();
   const motion = useMotion();
   const { view, needsIr } = props.card;
@@ -121,4 +124,4 @@ export function DeviceCard(props: DeviceCardProps): ReactElement {
       )}
     </Rise>
   );
-}
+}, sameCardProps);

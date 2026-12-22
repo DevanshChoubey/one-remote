@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { t } from '@/i18n';
@@ -22,6 +22,7 @@ import { cardLine, isFreshFlat } from '@/screens/aer/cardLine';
 import { problemCopy } from '@/screens/aer/format';
 import { levels } from '@/screens/aer/screenState';
 import { useAerView } from '@/screens/aer/useAerView';
+import { sameCardProps } from './useHome';
 import type { HomeCard } from './useHome';
 
 export interface AerCardProps {
@@ -36,7 +37,8 @@ export interface AerCardProps {
 const PRESS_SCALE = 0.985;
 const FALLBACK_ZONE = 'UTC';
 
-export function AerCard(props: AerCardProps): ReactElement {
+/** Memoised by what the card shows (see `sameCardProps`). */
+export const AerCard = memo(function AerCard(props: AerCardProps): ReactElement {
   const theme = useTheme();
   const motion = useMotion();
   const toast = useToast();
@@ -170,4 +172,4 @@ export function AerCard(props: AerCardProps): ReactElement {
       </AnimatedBox>
     </Rise>
   );
-}
+}, sameCardProps);
