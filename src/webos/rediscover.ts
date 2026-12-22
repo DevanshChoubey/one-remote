@@ -12,9 +12,13 @@ const USN_GRACE_MS = 1000;
 
 /**
  * Finds the TV again after its address changed. Candidates come from SSDP and the subnet probe,
- * a USN equal to the stored one first. For at most `maxCandidates` it registers with the stored
- * key: a prompt instead of `registered` means another TV (skipped), and a candidate is accepted
- * only when its MAC equals `link.mac`. Returns the new host, or null.
+ * a USN equal to the stored one first. The stored key is only ever sent to a candidate shown to be
+ * the paired TV before the key leaves: with a pinned certificate, over wss against that pin
+ * (any candidate may be checked: another certificate is refused before anything is sent);
+ * without one, only to a candidate whose SSDP USN is the stored one (no stored USN and no pin: no
+ * search at all). For at most `maxCandidates` it registers with the stored key: a prompt instead
+ * of `registered` means another TV (skipped), and a candidate is accepted only when its MAC equals
+ * `link.mac`. Returns the new host, or null.
  */
 export async function rediscover(
   t: TvTransport,
@@ -37,20 +41,23 @@ export async function rediscover(
   const [key, storedUsn, pin] = await Promise.all([
     secrets.get(link.clientKeyRef),
     secrets.get(`${link.clientKeyRef}:usn`),
-    link.secure ? secrets.get(`${link.clientKeyRef}:cert`) : Promise.resolve(null),
+    secrets.get(`${link.clientKeyRef}:cert`),
   ]);
   if (!key) return null;
   // A wss link connects only against its pinned certificate, never unpinned.
   if (link.secure && !pin) return null;
+  // Without a pin nothing but the USN tells the TV from another one.
+  if (!pin && !storedUsn) return null;
+  const mayGetKey = (tv: FoundTv): boolean => Boolean(pin) || tv.usn === storedUsn;
 
   const isSameTv = async (tv: FoundTv): Promise<boolean> => {
     let client: SsapClient | undefined;
     try {
       const started = Date.now();
       // The same port and budget the driver will use to connect: found must mean connectable.
-      client = await SsapClient.connect(
+      client = await SsapClient.connectForKey(
         t,
-        { host: tv.host, secure: link.secure, ...(pin ? { pinSha256: pin } : {}) },
+        { host: tv.host, secure: link.secure, pinSha256: pin },
         connectMs,
       );
       const open = client;
@@ -120,8 +127,14 @@ export async function rediscover(
     stop = discoverTvs(
       t,
       (tv) => {
-        // A host can be reported twice (secure upgrade); try it once.
-        if (queued.has(tv.host)) return;
+        // A host can be reported twice (secure upgrade, or a USN learnt later); try it once.
+        if (queued.has(tv.host)) {
+          const i = queue.findIndex((c) => c.host === tv.host);
+          if (i >= 0) queue[i] = tv;
+          return;
+        }
+        // Not shown to be our TV (yet): it never gets the key.
+        if (!mayGetKey(tv)) return;
         queued.add(tv.host);
         queue.push(tv);
         void pump();

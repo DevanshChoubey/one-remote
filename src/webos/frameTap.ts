@@ -8,10 +8,14 @@ export interface FrameTap {
   subscribe(cb: (f: TvFrame) => void): Unsubscribe;
 }
 
+const CLIENT_KEY = /("client-key"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
+
 export function createFrameTap(): FrameTap {
   const subs = new Set<(f: TvFrame) => void>();
-  const emit = (dir: TvFrame['dir'], text: string): void => {
+  const emit = (dir: TvFrame['dir'], raw: string): void => {
     if (subs.size === 0) return;
+    // The pairing key is a secret: it must never reach a log, even a dev one.
+    const text = raw.replace(CLIENT_KEY, '$1"[redacted]"');
     const f: TvFrame = { dir, text, at: Date.now() };
     for (const cb of [...subs]) {
       try {

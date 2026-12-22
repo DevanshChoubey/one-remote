@@ -79,6 +79,41 @@ export class SsapClient {
     return new SsapClient(t, sock, link.host, link.pinSha256 ?? sock.certSha256);
   }
 
+  /** Opens the session a stored client key may be sent over: the most secure one the TV has.
+   *  - A stored pin: `wss://` against that certificate only, never plain `ws://` (a mismatch
+   *    rejects `notPaired` before anything is sent).
+   *  - A `secure` link without a pin: refused `notPaired`.
+   *  - A plain link without a pin (paired over `ws://`, or before pins existed): `wss://` trusted
+   *    on first use (no less trust than the `ws://` it was paired over, and encrypted), then
+   *    `ws://` only when the TV has no TLS port or `tryTls` is false. The caller pins
+   *    `certSha256` once the TV accepted the key. */
+  static async connectForKey(
+    t: TvTransport,
+    link: { host: string; secure: boolean; pinSha256?: string | null; tryTls?: boolean },
+    timeoutMs: number,
+  ): Promise<SsapClient> {
+    if (link.pinSha256) {
+      return SsapClient.connect(
+        t,
+        { host: link.host, secure: true, pinSha256: link.pinSha256 },
+        timeoutMs,
+      );
+    }
+    if (link.secure) return SsapClient.connect(t, { host: link.host, secure: true }, timeoutMs);
+    if (link.tryTls !== false) {
+      try {
+        return await SsapClient.connect(
+          t,
+          { host: link.host, secure: true, pairing: true },
+          timeoutMs,
+        );
+      } catch (e) {
+        if (e instanceof DeviceError && e.code === 'notLocal') throw e;
+      }
+    }
+    return SsapClient.connect(t, { host: link.host, secure: false }, timeoutMs);
+  }
+
   /** Resolves the client key. `onPrompt` fires once when the TV shows its prompt. Rejects
    *  `notPaired` (with the TV's text) when the TV refuses, `timeout` after `timeoutMs`. */
   register(

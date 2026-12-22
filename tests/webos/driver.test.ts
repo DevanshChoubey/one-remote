@@ -97,8 +97,10 @@ function rig(
   };
 }
 
+/** Plain ws main sockets opened (a plain link first tries wss once per run; a ws-only TV refuses). */
 const mainSockets = (lan: FakeLan): string[] =>
-  lan.opened.filter((u) => !u.includes('/resources/'));
+  lan.opened.filter((u) => !u.includes('/resources/') && u.startsWith('ws://'));
+const mainOpens = (lan: FakeLan): string[] => lan.opened.filter((u) => !u.includes('/resources/'));
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -671,7 +673,12 @@ describe('rediscover', () => {
 
   it('gives up after maxCandidates', async () => {
     const strangers = [41, 42, 43].map((n) =>
-      createFakeTv({ host: `192.168.1.${n}`, mac: `00:00:00:00:00:0${n - 40}`, prompt: 'never' }),
+      createFakeTv({
+        host: `192.168.1.${n}`,
+        mac: `00:00:00:00:00:0${n - 40}`,
+        usn: 'uuid:1234',
+        prompt: 'never',
+      }),
     );
     const real = tvMoved({ host: '192.168.1.44', usn: 'uuid:changed' });
     const lan = createFakeLan({ tvs: [...strangers, real] });
@@ -785,8 +792,14 @@ describe('webos driver: fix round 1', () => {
   });
 
   it('rediscovery goes past a prompting TV and uses the real one found later', async () => {
-    const other = createFakeTv({ host: '192.168.1.41', mac: '00:11:22:33:44:55', prompt: 'never' });
-    const real = tvAt({ host: '192.168.1.40', usn: 'uuid:other' });
+    // The other TV claims our USN (only a TV with the stored USN is ever sent the key).
+    const other = createFakeTv({
+      host: '192.168.1.41',
+      mac: '00:11:22:33:44:55',
+      usn: 'uuid:1234',
+      prompt: 'never',
+    });
+    const real = tvAt({ host: '192.168.1.40' });
     const r = rig({ tvs: [other, real] });
     const { stop } = r.observe();
     await advance(10000);
@@ -908,15 +921,17 @@ describe('webos driver: fix round 1', () => {
 
 describe('rediscover: hold-off and ports', () => {
   it('skips held-off hosts without registering, and reports prompts', async () => {
+    // The stranger claims our USN (only a TV with the stored USN is ever sent the key).
     const stranger = createFakeTv({
       host: '192.168.1.41',
       mac: '00:11:22:33:44:55',
+      usn: 'uuid:1234',
       prompt: 'never',
     });
     const real = createFakeTv({
       host: '192.168.1.40',
       mac: MAC,
-      usn: 'uuid:changed',
+      usn: 'uuid:1234',
       knownKeys: ['k'],
     });
     const lan = createFakeLan({ tvs: [stranger, real] });
@@ -1144,5 +1159,122 @@ describe('webos driver: abort signal and forget', () => {
     await r.driver.forget?.(r.dev, r.link);
     await advance(30000);
     expect(r.lan.opened).toHaveLength(before);
+  });
+});
+
+describe('webos: the client key only goes to the paired TV, over its most secure channel', () => {
+  const registers = (tv: FakeTv): number => tv.frames.filter((f) => f.type === 'register').length;
+
+  it('an old plain link moves to wss when the TV offers it, pinning the certificate', async () => {
+    const tv = tvAt({ bothPorts: true });
+    const s = secrets();
+    const r = rig({ tvs: [tv], secrets: s });
+    await r.key('volumeUp');
+    expect(tv.buttons).toEqual([KEY_BUTTON.volumeUp]);
+    expect(mainOpens(r.lan)).toEqual([`wss://${HOST}:3001`]);
+    expect(s.map.get(`${REF}:cert`)).toBe(tv.certSha256);
+    tv.drop();
+    await advance(0);
+    await r.key('volumeDown');
+    // The second connect trusts only the pinned certificate, still never plain ws.
+    expect(mainOpens(r.lan)).toEqual([`wss://${HOST}:3001`, `wss://${HOST}:3001`]);
+    const mainTls = r.lan.tlsOpened.filter((_, i) => !r.lan.opened[i]?.includes('/resources/'));
+    expect(mainTls[mainTls.length - 1]).toEqual({ pinSha256: tv.certSha256 });
+  });
+
+  it('a plain link to a TV without a TLS port keeps working over ws, and stops retrying wss', async () => {
+    const tv = tvAt();
+    const s = secrets();
+    const r = rig({ tvs: [tv], secrets: s });
+    await r.key('volumeUp');
+    tv.drop();
+    await advance(0);
+    await r.key('volumeDown');
+    expect(tv.buttons).toEqual([KEY_BUTTON.volumeUp, KEY_BUTTON.volumeDown]);
+    expect(mainOpens(r.lan).filter((u) => u.startsWith('wss://'))).toHaveLength(1);
+    expect(s.map.has(`${REF}:cert`)).toBe(false);
+  });
+
+  it('a pinned plain link never falls back to ws: another TV at the saved address gets no key', async () => {
+    const other = createFakeTv({
+      host: HOST,
+      mac: '00:11:22:33:44:55',
+      bothPorts: true,
+      knownKeys: ['k'],
+    });
+    const s = secrets({ [REF]: 'k', [`${REF}:usn`]: 'uuid:1234', [`${REF}:cert`]: 'our-tv' });
+    const r = rig({ tvs: [other], secrets: s, links: [webos({ mac: undefined })] });
+    const link = webos({ mac: undefined });
+    await expect(r.driver.send(r.dev, link, { kind: 'tv.key', key: 'ok' })).rejects.toMatchObject({
+      code: 'notPaired',
+    });
+    expect(registers(other)).toBe(0);
+    expect(r.lan.opened.some((u) => u.startsWith('ws://'))).toBe(false);
+  });
+
+  it('rediscovery sends no key to a candidate whose USN is not the stored one', async () => {
+    const impostor = createFakeTv({
+      host: '192.168.1.40',
+      mac: MAC,
+      usn: 'uuid:someone-else',
+      knownKeys: ['k'],
+    });
+    const lan = createFakeLan({ tvs: [impostor] });
+    const p = rediscover(lan, secrets(), webos());
+    await advance(5000);
+    await expect(p).resolves.toBeNull();
+    expect(registers(impostor)).toBe(0);
+  });
+
+  it('rediscovery of a plain link with neither USN nor pin sends the key nowhere', async () => {
+    const tv = createFakeTv({ host: '192.168.1.40', mac: MAC, knownKeys: ['k'] });
+    const lan = createFakeLan({ tvs: [tv] });
+    const p = rediscover(lan, secrets({ [REF]: 'k' }), webos());
+    await advance(5000);
+    await expect(p).resolves.toBeNull();
+    expect(lan.opened).toEqual([]);
+  });
+
+  it('rediscovery finds a TV the probe saw first, once SSDP gives its USN', async () => {
+    const tv = createFakeTv({ host: '192.168.1.40', mac: MAC, usn: 'uuid:1234', knownKeys: ['k'] });
+    const lan = createFakeLan({ tvs: [tv] });
+    const ssdp = lan.ssdpSearch.bind(lan);
+    // The SSDP reply arrives after the probe has reported the host (without a USN).
+    jest
+      .spyOn(lan, 'ssdpSearch')
+      .mockImplementation((m, w, onReply) =>
+        ssdp(m, w, (text, from) => setTimeout(() => onReply(text, from), 500)),
+      );
+    const p = rediscover(lan, secrets(), webos());
+    await advance(5000);
+    await expect(p).resolves.toBe('192.168.1.40');
+  });
+
+  it('rediscovery of a pinned plain link uses wss with the pin: another certificate gets no key', async () => {
+    const other = createFakeTv({
+      host: '192.168.1.41',
+      mac: MAC,
+      usn: 'uuid:1234',
+      bothPorts: true,
+      knownKeys: ['k'],
+    });
+    other.certSha256 = 'someone-else';
+    const ours = createFakeTv({
+      host: '192.168.1.40',
+      mac: MAC,
+      bothPorts: true,
+      knownKeys: ['k'],
+    });
+    const lan = createFakeLan({ tvs: [other, ours] });
+    const s = secrets({
+      [REF]: 'k',
+      [`${REF}:usn`]: 'uuid:1234',
+      [`${REF}:cert`]: ours.certSha256,
+    });
+    const p = rediscover(lan, s, webos());
+    await advance(5000);
+    await expect(p).resolves.toBe('192.168.1.40');
+    expect(registers(other)).toBe(0);
+    expect(lan.opened.some((u) => u.startsWith('ws://'))).toBe(false);
   });
 });

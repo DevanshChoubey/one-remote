@@ -27,8 +27,9 @@ export async function pairTv(
   let client: SsapClient | undefined;
   let secure = tv.secure;
   const failures: string[] = [];
-  // SSDP cannot say which port a TV uses: when ws:3000 is refused, try wss:3001.
-  for (const tryWss of tv.secure ? [true] : [false, true]) {
+  // SSDP cannot say which port a TV uses. The key must cross the most secure channel the TV has:
+  // wss:3001 first, plain ws:3000 only for a TV without a TLS port.
+  for (const tryWss of tv.secure ? [true] : [true, false]) {
     try {
       client = await SsapClient.connect(
         t,

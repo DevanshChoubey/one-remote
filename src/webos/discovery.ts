@@ -76,7 +76,8 @@ export function ssdpDiscover(
 }
 
 /** SSDP and the subnet probe together, de-duplicated by host (a host is reported again only when
- *  the probe shows it is secure-only: callers replace by host). Both are best-effort: a transport
+ *  the probe shows it is secure-only, or when SSDP gives the USN of a host the probe reported
+ *  first: callers replace by host). Both are best-effort: a transport
  *  error ends that search quietly. `onDone` fires once both have ended (not after unsubscribe). */
 export function discoverTvs(
   t: TvTransport,
@@ -105,7 +106,16 @@ export function discoverTvs(
     .then(() =>
       t.ssdpSearch(SSDP_SEARCH, ssdpMs, (text, from) => {
         const tv = parseSsdpReply(text, from);
-        if (tv) emit(tv);
+        if (!tv) return;
+        const prev = seen.get(tv.host);
+        if (prev && !prev.usn && tv.usn && !stopped) {
+          // The probe was first: report the host again with the USN that identifies the TV.
+          const named = { ...prev, usn: tv.usn, name: tv.name };
+          seen.set(tv.host, named);
+          onFound(named);
+          return;
+        }
+        emit(tv);
       }),
     )
     .catch(() => undefined)

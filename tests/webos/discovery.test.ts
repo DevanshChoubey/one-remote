@@ -234,6 +234,36 @@ describe('discoverTvs: secure upgrade and cancel', () => {
   });
 });
 
+describe('discoverTvs: USN', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('reports a host the probe found first again once SSDP gives its USN', async () => {
+    const lan = createFakeLan({ tvs: [] });
+    jest.spyOn(lan, 'probe').mockImplementation((_ports, _ms, onOpen) => {
+      onOpen('192.168.1.23', 3000);
+      return Promise.resolve();
+    });
+    jest.spyOn(lan, 'ssdpSearch').mockImplementation((_m, _w, onReply) => {
+      setTimeout(() => onReply(C4_REPLY, '192.168.1.23'), 100);
+      return new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    const got: FoundTv[] = [];
+    discoverTvs(lan, (tv) => got.push(tv));
+    await jest.advanceTimersByTimeAsync(300);
+    expect(got).toEqual([
+      { kind: 'webos', host: '192.168.1.23', name: 'LG TV', secure: false },
+      {
+        kind: 'webos',
+        host: '192.168.1.23',
+        name: 'webOS TV OLED55C4',
+        secure: false,
+        usn: 'uuid:1234',
+      },
+    ]);
+  });
+});
+
 describe('probeHost', () => {
   it('finds a plain TV', async () => {
     const tv = createFakeTv({ host: '192.168.1.23', mac: 'aa:bb:cc:00:11:22' });
