@@ -2400,7 +2400,7 @@ function tvBody(st, o = {}) {
   if (st === 'ready' || st === 'ir') return `${pads}${keys}${o.problem ? `<p class="t-cap center" role="status">${o.problem}</p>` : ''}`;
   if (st === 'notpaired') return `<div class="dim">${pads}</div>${Banner('Pair the TV again from ⋯', 'err', 'lock')}${Btn('Pair again', { act: 'go', arg: 'addTvPair', p: { brand, again: true } })}`;
   if (st === 'connecting') return `<div class="conn-pad"><span class="sk"></span><span class="badge2">${spin}Connecting…</span></div><div class="dim">${keys}</div>`;
-  if (st === 'keyboard') return `<div class="field"><label for="kb">Type on the TV</label><input id="kb" class="input focus" value="stranger th" aria-label="Type on the TV"></div><div class="grow"></div>${Btn('Done', { act: 'kbdone' })}`;
+  if (st === 'keyboard') return `<div class="field"><label for="kb">Type on the TV</label><input id="kb" class="input focus" value="stranger th" aria-label="Type on the TV"></div>${o.noField ? '<p class="t-cap ink2" role="status">Nothing to type into on the TV. Open a search box first.</p>' : ''}<div class="grow"></div>${Btn('Done', { act: 'kbdone' })}`;
   const panel = (art, ic, title, body, rest) => `<div class="tv-panel fade"><div class="art ${art}">${I(ic)}</div><h2 class="t-head">${title}</h2>${body}${rest || ''}</div>`;
   if (st === 'off') return panel('off', 'power', 'The TV is off', '<p class="t-body ink2">Tap power to turn it on.</p>', `${Btn('Turn on', { act: 'turnon' })}<p class="t-cap">Uses IR on this phone, or Wi-Fi wake if the TV allows it</p>`);
   if (st === 'waking') return panel('off', 'power', 'The TV is off', '<p class="t-body ink2" role="status">Turning on…</p>', `<div style="margin-top:8px">${spin.replace('spinner','spinner lg')}</div>`);
@@ -2840,6 +2840,7 @@ fig('tv', { title: 'TV, wake failed', cap: 'The hint is specific to the TV kind.
 tvFig("TV, can't reach it", 'The app keeps looking by itself. Find TV again shows a spinner, then either "Found the TV at…" and returns to the pad, or "Couldn\'t find the TV on this Wi-Fi". Try it: the first attempt fails.', { state: 'unreachable' });
 tvFig('TV, pair again', 'The TV stopped trusting this phone. The pad is dimmed, one banner and one button take you to the same pairing flow as adding.', { state: 'notpaired' });
 tvFig('TV, keyboard', 'The keyboard replaces the pad. Done returns to it.', { state: 'keyboard' });
+tvFig('TV, keyboard, no text box on the TV', 'The TV has no text field open (it said so, or refused the text), so nothing is sent. A plain line under the field says so until a box opens.', { state: 'keyboard', noField: true });
 tvFig('TV, inputs sheet', 'A bottom sheet over the screen. Inputs with nothing connected are listed but quiet.', {}, { overlay: () => sheetInputs() });
 tvFig('Android TV / Google TV', 'The Airtel box. Same remote, same keys; only pairing (a code) and the wake hint differ.', { id: 'tv3' });
 tvFig('Samsung', 'Same remote again. Pairing is the "Allow" prompt, like LG.', { id: 'tv2' });
