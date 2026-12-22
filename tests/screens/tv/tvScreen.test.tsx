@@ -1,4 +1,5 @@
 import 'react-native-gesture-handler/jestSetup';
+import { Profiler } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { StyleSheet, AppState, BackHandler, Linking, Platform } from 'react-native';
 import type { Capabilities, Device, TvSetup } from '@/core';
@@ -973,5 +974,25 @@ describe('TvScreen status captions', () => {
     });
     expect(screen.getByText(t('tv.offBody'))).toBeTruthy();
     expect(screen.getByText(t('tv.cantTurnOn'))).toBeTruthy();
+  });
+});
+
+describe('TvScreen renders', () => {
+  it('does not re-render every second once the TV is on', async () => {
+    const r = await rig();
+    const onRender = jest.fn();
+    await renderWith(
+      r.s,
+      <Profiler id="tv" onRender={onRender}>
+        <TvScreen deviceId="tv1" />
+      </Profiler>,
+    );
+    await on(r);
+    await advance(1000);
+    const settled = onRender.mock.calls.length;
+    // One second at a time: a single advance would batch every tick into one render.
+    for (let i = 0; i < 10; i++) await advance(1000);
+    expect(onRender.mock.calls.length).toBe(settled);
+    expect(screen.getByText(t('tv.statusConnected'))).toBeTruthy();
   });
 });

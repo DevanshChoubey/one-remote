@@ -51,6 +51,37 @@ function savedFor(d: Device, saved: Readonly<Record<string, LastSent>>): LastSen
   return entry && entry.kind === d.kind ? entry : undefined;
 }
 
+/** The same capabilities: drivers build a fresh object on every `hub.view`. */
+function sameCapabilities(a: DeviceView['capabilities'], b: DeviceView['capabilities']): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Two cards show the same thing (the hub builds a fresh view object on every call). */
+export function sameHomeCard(a: HomeCard, b: HomeCard): boolean {
+  return (
+    a === b ||
+    (a.needsIr === b.needsIr &&
+      a.power === b.power &&
+      a.canPower === b.canPower &&
+      a.view.device === b.view.device &&
+      a.view.usable === b.view.usable &&
+      a.view.status === b.view.status &&
+      a.view.state === b.view.state &&
+      sameCapabilities(a.view.capabilities, b.view.capabilities))
+  );
+}
+
+/**
+ * `memo` equality for Home's cards: the card by what it shows, every other prop by identity. Home
+ * re-renders on every device's report, and only the card that changed must follow.
+ */
+export function sameCardProps<P extends { card: HomeCard }>(prev: P, next: P): boolean {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<keyof P>;
+  return [...keys].every((k) =>
+    k === 'card' ? sameHomeCard(prev.card, next.card) : Object.is(prev[k], next[k]),
+  );
+}
+
 export function useHome(): HomeModel {
   const { hub, store, prefs, ir } = useServices();
   // What each IR appliance was last sent, as saved across restarts (the AC and fan screens' store).

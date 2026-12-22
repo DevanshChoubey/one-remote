@@ -1,5 +1,5 @@
 import type { DeviceView } from '@/device/hub';
-import { tvMode } from '@/screens/tv/tvMode';
+import { CONNECTING_MS, nextChangeAt, tvMode, WAKE_MS } from '@/screens/tv/tvMode';
 
 const view = (power?: boolean): DeviceView => ({
   device: { id: 'tv1', kind: 'tv', name: 'TV', roomId: 'r', order: 0, links: [] },
@@ -37,5 +37,24 @@ describe('tvMode', () => {
   });
   it('treats no view yet as no report', () => {
     expect(tvMode(null, env)).toBe('connecting');
+  });
+});
+
+describe('nextChangeAt', () => {
+  it('has no deadline once the TV reports on, or off with no wake sent', () => {
+    expect(nextChangeAt(view(true), env)).toBeUndefined();
+    expect(nextChangeAt(view(true), { ...env, wakeSentAt: 0 })).toBeUndefined();
+    expect(nextChangeAt(view(false), env)).toBeUndefined();
+  });
+  it('ends the connecting window', () => {
+    expect(nextChangeAt(null, env)).toBe(CONNECTING_MS);
+    expect(tvMode(null, { ...env, now: CONNECTING_MS })).toBe('unreachable');
+    expect(nextChangeAt(null, { ...env, now: CONNECTING_MS })).toBeUndefined();
+  });
+  it('ends the wake window', () => {
+    expect(nextChangeAt(view(false), { ...env, wakeSentAt: 500 })).toBe(500 + WAKE_MS);
+    expect(nextChangeAt(view(false), { ...env, wakeSentAt: 500, now: 500 + WAKE_MS })).toBe(
+      undefined,
+    );
   });
 });
