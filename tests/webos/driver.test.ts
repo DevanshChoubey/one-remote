@@ -1195,6 +1195,35 @@ describe('webos: the client key only goes to the paired TV, over its most secure
     expect(s.map.has(`${REF}:cert`)).toBe(false);
   });
 
+  it('a plain link to a TV whose TLS port never answers still connects over ws on the next try', async () => {
+    const tv = tvAt();
+    const r = rig({ tvs: [tv] });
+    const open = r.lan.open.bind(r.lan);
+    let wss = 0;
+    // Port 3001 drops packets instead of refusing: the wss attempt uses the whole budget.
+    jest.spyOn(r.lan, 'open').mockImplementation(async (url, ms, tls) => {
+      if (!url.startsWith('wss://')) {
+        // A real LAN takes a few ms to answer.
+        const sock = await open(url, ms, tls);
+        const onMessage = sock.onMessage.bind(sock);
+        return Object.assign(sock, {
+          onMessage: (cb: (text: string) => void) =>
+            onMessage((text) => setTimeout(() => cb(text), 5)),
+        });
+      }
+      wss += 1;
+      return new Promise((_res, rej) => setTimeout(() => rej(new Error('timed out')), ms));
+    });
+    const first = r.key('volumeUp').catch(() => undefined);
+    await advance(5000);
+    await first;
+    const second = r.key('volumeDown');
+    await advance(5000);
+    await second;
+    expect(tv.buttons).toContain(KEY_BUTTON.volumeDown);
+    expect(wss).toBe(1);
+  });
+
   it('a pinned plain link never falls back to ws: another TV at the saved address gets no key', async () => {
     const other = createFakeTv({
       host: HOST,

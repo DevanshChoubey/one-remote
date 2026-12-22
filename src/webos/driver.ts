@@ -246,6 +246,9 @@ export function createWebosDriver(
       }
       throw asDeviceError(err);
     }
+    // A plain link opened over ws: the TV's TLS port refused or never answered. Mark it now, not
+    // only after a register, so a port that eats the whole budget is not retried on every connect.
+    if (!pin && !link.secure && !client.certSha256) e.noTls = true;
     let asked = false;
     try {
       await client.register(
@@ -272,9 +275,6 @@ export function createWebosDriver(
       // An old plain pairing reached the TV over wss and the TV took the key: pin its certificate,
       // so the key never goes over plain ws, nor to another certificate, again.
       await o.secrets.set(`${link.clientKeyRef}:cert`, client.certSha256).catch(() => undefined);
-    } else if (!pin && !link.secure) {
-      // The TV has no TLS port: do not try it on every connect.
-      e.noTls = true;
     }
     // A register on our own host succeeded: the pairing is good, whatever a racing path said.
     e.notPaired = false;
