@@ -101,6 +101,11 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
   const [keyboardText, setKeyboardText] = useState<string | undefined>(undefined);
   // The TV has no text box open (it said so, or refused the typed text).
   const [noField, setNoField] = useState(false);
+  // Whether the sheet is still up when a send settles (Done flushes the last text as it closes).
+  const keyboardOpen = useRef(false);
+  useEffect(() => {
+    keyboardOpen.current = keyboard;
+  }, [keyboard]);
   const openKeyboard = (initial?: string): void => {
     setKeyboardText(initial);
     setNoField(false);
@@ -222,16 +227,18 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
         }
         toast.show(errorLine(e), {
           kind: 'error',
-          action: { label: t('common.retry'), onPress: () => send(cmd) },
+          action: { label: t('common.retry'), onPress: () => send(cmd, onFail) },
         });
       },
     );
   };
-  // With no text box on the TV the text is not sent; the sheet says so instead of a toast behind it.
+  // With no text box on the TV the text is not sent; the sheet says so instead of a toast behind it,
+  // or a toast says so when the sheet has already closed.
   const sendText = (text: string): void =>
     send({ kind: 'tv.text', text }, (e) => {
       const none = e instanceof DeviceError && e.detail === 'noTextField';
-      if (none) setNoField(true);
+      if (none && keyboardOpen.current) setNoField(true);
+      else if (none) toast.show(t('tv.keyboardNoField'), { kind: 'error' });
       return none;
     });
   const key = (k: TvKey): void => {

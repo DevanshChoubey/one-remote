@@ -261,6 +261,24 @@ describe('TvScreen', () => {
     expect(screen.queryByText(t('tv.keyboardNoField'))).toBeNull();
   });
 
+  it('says so with a toast when Done sends text the TV has no box for, as the sheet is gone', async () => {
+    const r = await rig();
+    await renderWith(r.s, <TvScreen deviceId="tv1" />);
+    await on(r);
+    await fireEvent.press(screen.getByLabelText(t('tv.keyboard')));
+    jest
+      .spyOn(r.webos, 'send')
+      .mockImplementation(() =>
+        Promise.reject(new DeviceError('notSent', 'No field', 'noTextField')),
+      );
+    await fireEvent.changeText(screen.getByLabelText(t('tv.keyboardField')), 'tom');
+    await fireEvent.press(screen.getByLabelText(t('tv.keyboardDone')));
+    await advance(1000);
+    expect(r.sent()).toEqual([]);
+    expect(screen.queryByLabelText(t('tv.keyboardField'))).toBeNull();
+    expect(screen.getByTestId('toast')).toHaveTextContent(t('tv.keyboardNoField'));
+  });
+
   it('says in the sheet when the TV reports its text box closed, until a new one opens', async () => {
     const r = await rig();
     await renderWith(r.s, <TvScreen deviceId="tv1" />);
