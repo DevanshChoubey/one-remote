@@ -10,7 +10,7 @@ import {
 } from '@noble/ciphers/utils.js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getRandomBytes } from 'expo-crypto';
-import { createSecureSecretStore } from '../../store/secrets';
+import { createSecureSecretStore } from '@/store/secrets';
 
 /** Everything matter.js stores (the fabric, its keys, what it learnt about the AC) starts with this. */
 const PREFIX = 'matter:';

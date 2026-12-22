@@ -150,6 +150,20 @@ describe('Matter storage encryption at rest', () => {
     expect(await after.getItem('fabric.key')).toBe('new');
   });
 
+  it('keeps the fabric when SecureStore is unavailable for now, and tries again', async () => {
+    const p = (await load()).createMatterStorageProvider(NS);
+    await p.setItem('fabric.key', SECRET);
+    const sealed = await AsyncStorage.getItem(`${RAW}fabric.key`);
+
+    const after = (await load()).createMatterStorageProvider(NS);
+    jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error('Keychain locked'));
+    await expect(after.getItem('fabric.key')).rejects.toThrow('Keychain locked');
+    // Nothing was wiped or re-keyed.
+    expect(await AsyncStorage.getItem(`${RAW}fabric.key`)).toBe(sealed);
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(await after.getItem('fabric.key')).toBe(SECRET);
+  });
+
   it('clear only removes this namespace', async () => {
     const mod = await load();
     const a = mod.createMatterStorageProvider('a');
