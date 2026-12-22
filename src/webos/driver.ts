@@ -84,6 +84,8 @@ interface Entry {
    *  again", since the TV may have moved and something else taken its address. */
   pinMismatch: boolean;
   noKey: boolean;
+  /** A plain link's TV refused wss this run: connect over ws without trying wss first. */
+  noTls: boolean;
   nextPlayPause: 'PAUSE' | 'PLAY';
 }
 
@@ -155,6 +157,7 @@ export function createWebosDriver(
         notPaired: false,
         pinMismatch: false,
         noKey: false,
+        noTls: false,
         nextPlayPause: 'PAUSE',
       };
       entries.set(device.id, e);
@@ -209,9 +212,10 @@ export function createWebosDriver(
   async function doConnect(e: Entry): Promise<SsapClient> {
     if (e.notPaired) throw new DeviceError('notPaired', 'The TV asked to pair again');
     const link = e.link;
+    // A plain link has a pin too once it moved to wss: from then on it is never sent over ws.
     const [key, pin] = await Promise.all([
       o.secrets.get(link.clientKeyRef),
-      link.secure ? o.secrets.get(`${link.clientKeyRef}:cert`) : Promise.resolve(null),
+      o.secrets.get(`${link.clientKeyRef}:cert`),
     ]);
     // A wss link is only ever opened against the certificate pinned at pairing.
     e.noKey = !key || (link.secure && !pin);
@@ -227,9 +231,9 @@ export function createWebosDriver(
     const started = Date.now();
     let client: SsapClient;
     try {
-      client = await SsapClient.connect(
+      client = await SsapClient.connectForKey(
         t,
-        { host, secure: link.secure, ...(pin ? { pinSha256: pin } : {}) },
+        { host, secure: link.secure, pinSha256: pin, tryTls: !e.noTls },
         connectMs,
       );
     } catch (err) {
@@ -242,6 +246,9 @@ export function createWebosDriver(
       }
       throw asDeviceError(err);
     }
+    // A plain link opened over ws: the TV's TLS port refused or never answered. Mark it now, not
+    // only after a register, so a port that eats the whole budget is not retried on every connect.
+    if (!pin && !link.secure && !client.certSha256) e.noTls = true;
     let asked = false;
     try {
       await client.register(
@@ -263,6 +270,11 @@ export function createWebosDriver(
         throw new DeviceError('notPaired', 'The TV asked to pair again');
       }
       throw asDeviceError(err);
+    }
+    if (!pin && client.certSha256) {
+      // An old plain pairing reached the TV over wss and the TV took the key: pin its certificate,
+      // so the key never goes over plain ws, nor to another certificate, again.
+      await o.secrets.set(`${link.clientKeyRef}:cert`, client.certSha256).catch(() => undefined);
     }
     // A register on our own host succeeded: the pairing is good, whatever a racing path said.
     e.notPaired = false;

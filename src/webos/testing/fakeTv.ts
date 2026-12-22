@@ -39,6 +39,9 @@ export interface FakeTvOpts {
   host: string;
   mac: string;
   secure?: boolean;
+  /** Listens on both ws:3000 and wss:3001, as most current LG TVs do (`secure` picks the pointer
+   *  socket's scheme). */
+  bothPorts?: boolean;
   usn?: string;
   name?: string;
   prompt?: 'allow' | 'deny' | 'never';
@@ -346,9 +349,9 @@ export function createFakeTv(opts: FakeTvOpts): FakeTv {
       if (!m || !up) return null;
       const [, scheme, h, port, path] = m;
       if (h !== host) return null;
-      if (secure ? scheme !== 'wss' || port !== '3001' : scheme !== 'ws' || port !== '3000') {
-        return null;
-      }
+      const plainOk = (!secure || opts.bothPorts) && scheme === 'ws' && port === '3000';
+      const tlsOk = (secure || opts.bothPorts) && scheme === 'wss' && port === '3001';
+      if (!plainOk && !tlsOk) return null;
       if (path === undefined || path === '/') return makeSocket(false);
       return path === '/resources/fake/netinput.pointer.sock' ? makeSocket(true) : null;
     },

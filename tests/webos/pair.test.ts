@@ -95,7 +95,7 @@ describe('pairTv', () => {
     expect(err).toBeInstanceOf(PairError);
     expect((err as PairError).code).toBe('unreachable');
     // The reason for each port that failed is kept, so a hardware run can say why.
-    expect((err as PairError).message).toMatch(/^unreachable: .*3000.*; .*3001/);
+    expect((err as PairError).message).toMatch(/^unreachable: .*3001.*; .*3000/);
   });
 
   it('re-pair keeps the ref', async () => {
@@ -159,12 +159,30 @@ describe('pairTv', () => {
     expect(tv.frames).toEqual([]);
   });
 
-  it('tries wss 3001 when ws 3000 is refused', async () => {
+  it('uses wss 3001 for a TV SSDP called plain, never trying ws 3000', async () => {
     const tv = createFakeTv({ host: HOST, mac: MAC, secure: true });
     const lan = createFakeLan({ tvs: [tv] });
     const paired = await pairTv(lan, memorySecrets(), found, prompts());
     expect(paired.link.secure).toBe(true);
-    expect(lan.opened).toEqual([`ws://${HOST}:3000`, `wss://${HOST}:3001`]);
+    expect(lan.opened).toEqual([`wss://${HOST}:3001`]);
+  });
+
+  it('pairs over wss when the TV offers both ports: the key never crosses plain ws', async () => {
+    const tv = createFakeTv({ host: HOST, mac: MAC, bothPorts: true, certSha256: 'ab12' });
+    const lan = createFakeLan({ tvs: [tv] });
+    const secrets = memorySecrets();
+    const paired = await pairTv(lan, secrets, found, prompts());
+    expect(paired.link.secure).toBe(true);
+    expect(lan.opened.some((u) => u.startsWith('ws://'))).toBe(false);
+    expect(secrets.map.get(`${paired.link.clientKeyRef}:cert`)).toBe('ab12');
+  });
+
+  it('falls back to ws 3000 only when the TV has no wss port', async () => {
+    const tv = createFakeTv({ host: HOST, mac: MAC });
+    const lan = createFakeLan({ tvs: [tv] });
+    const paired = await pairTv(lan, memorySecrets(), found, prompts());
+    expect(paired.link.secure).toBe(false);
+    expect(lan.opened.slice(0, 2)).toEqual([`wss://${HOST}:3001`, `ws://${HOST}:3000`]);
   });
 
   it('fails with a PairError when the key cannot be kept', async () => {
