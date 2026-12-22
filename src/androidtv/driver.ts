@@ -143,6 +143,7 @@ export function createAndroidTvDriver(o: AndroidTvDriverOpts): LinkDriver & {
     if (live.volume !== undefined) next.volume = live.volume;
     if (live.muted !== undefined) next.muted = live.muted;
     if (live.app !== undefined) next.app = live.app;
+    if (live.textField !== undefined) next.textField = live.textField;
     e.state = next;
     emit(e);
   }

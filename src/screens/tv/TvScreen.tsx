@@ -98,10 +98,13 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
   // Picking Input closes the menu first; the sheet opens once the menu's Modal is gone (iOS cannot
   // present a second Modal over one that is still leaving).
   const inputAfterMenu = useRef(false);
-  const openKeyboard = (): void => {
+  const [keyboardText, setKeyboardText] = useState<string | undefined>(undefined);
+  const openKeyboard = (initial?: string): void => {
+    setKeyboardText(initial);
     setKeyboardMounted(true);
     setKeyboard(true);
   };
+
   const openInputs = (): void => {
     setInputsMounted(true);
     setInputsOpen(true);
@@ -306,6 +309,14 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
     },
     [],
   );
+
+  // A text box focused on the TV opens the keyboard, filled in with its text (once per focus).
+  const tvField = view?.state?.kind === 'tv' ? view.state.state.textField : undefined;
+  const [seenFocus, setSeenFocus] = useState<number | undefined>(undefined);
+  if (tvField && tvField.id !== seenFocus) {
+    setSeenFocus(tvField.id);
+    if (live && !keyboardMounted) openKeyboard(tvField.value);
+  }
 
   // A sheet over a TV that is no longer live goes away (the typed text is still sent on close).
   const [wasLive, setWasLive] = useState(live);
@@ -538,6 +549,7 @@ export function TvScreen(props: { deviceId: string }): ReactElement {
       {keyboardMounted ? (
         <KeyboardSheet
           open={keyboard}
+          {...(keyboardText !== undefined ? { initialText: keyboardText } : {})}
           onClosed={() => setKeyboardMounted(false)}
           onText={(text) => send({ kind: 'tv.text', text })}
           onDone={() => setKeyboard(false)}

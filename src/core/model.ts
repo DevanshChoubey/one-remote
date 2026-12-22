@@ -108,6 +108,8 @@ export interface TvState {
   inputs?: TvInput[];
   /** The id of the input the TV is showing now (no driver sets it yet). */
   currentInputId?: string;
+  /** A text box focused on the TV: `id` is new for each focus, `value` is the text already in it. */
+  textField?: { id: number; value: string };
 }
 
 export type Command =
