@@ -184,7 +184,7 @@ figure.fig { zoom: var(--zoom, 1); }
 @keyframes back-in { from { transform: translateX(calc(var(--shift-in) * -.25)); opacity: .55; } to { transform: none; opacity: 1; } }
 @keyframes pop-out { from { transform: none; opacity: 1; } to { transform: translateX(var(--shift-in)); opacity: calc(1 - (var(--shift-in) / 100%)); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes rise { from { opacity: 0; transform: translateY(var(--lift)); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(var(--lift)); } to { opacity: var(--rise-to, 1); transform: none; } }
 .fade { animation: fade-in var(--dur-base) var(--ease-standard) both; }
 .rise { animation: rise var(--dur-base) var(--ease-enter) both; animation-delay: calc(var(--n, 0) * 45ms); }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 calc(var(--space-4) * -1); padding: 0 var(--space-4) var(--space-2); display: flex; flex-direction: column; gap: var(--space-3); }
@@ -243,7 +243,7 @@ figure.fig { zoom: var(--zoom, 1); }
 .card { background: var(--color-surface); border-radius: var(--radius-md); box-shadow: var(--shadow-card), 0 0 0 1px var(--color-line); padding: var(--space-4); display: flex; align-items: center; gap: var(--space-3);
   min-height: 76px; text-align: left; width: 100%; transition: transform var(--dur-instant) var(--ease-standard), background-color var(--dur-fast); position: relative; }
 button.card:active, .card.is-pressed { transform: scale(.985); background: var(--color-surface2); }
-.card.off { opacity: .6; }
+.card.off { opacity: .6; --rise-to: .6; } /* a dimmed card that rises in ends dimmed, not at full opacity */
 .card .nm { font-weight: 700; display: block; line-height: 1.25; } .card .sb { font-size: var(--font-size-caption); color: var(--color-ink2); display: block; line-height: 1.35; margin-top: 2px; }
 .card .meta { flex: 1; min-width: 0; }
 .tile { width: 44px; height: 44px; border-radius: var(--radius-tile); background: var(--color-surface2); display: grid; place-items: center; flex: none; color: var(--color-ink); }
@@ -5652,7 +5652,7 @@ S.purifierIr = (p = {}) => { const id = p.id || 'purifier2', d = D[id], ir = p.n
 
 /* Add: which brand. Each row says how the app reaches it; cloud-only brands are shown and say why they are not offered. */
 S.purifierAdd = () => { const row = (n, sb, badge, go, i) => `<button class="card press rise" style="--n:${i}" ${act('go', go)}><span class="tile">${I('purifier')}</span><span class="meta"><span class="nm">${n}</span><span class="sb">${sb}</span></span><span class="badge acc">${badge}</span>${I('chev', 'chev')}</button>`;
-  const no = (n, sb, i) => `<div class="card is-disabled rise" style="--n:${i};opacity:.6"><span class="tile">${I('purifier')}</span><span class="meta"><span class="nm">${n}</span><span class="sb">${sb}</span></span></div>`;
+  const no = (n, sb, i) => `<div class="card is-disabled rise" style="--n:${i};opacity:.6;--rise-to:.6"><span class="tile">${I('purifier')}</span><span class="meta"><span class="nm">${n}</span><span class="sb">${sb}</span></span></div>`;
   return scr(`${Bar({ title: '' })}${Head('Which brand?', 'Air purifier')}<div class="col gap3">${row('Xiaomi', 'Found on your Wi-Fi. Needs its key once.', 'Wi-Fi', 'purifierKey', 0)}${row('Philips', 'Found on your Wi-Fi. No key needed.', 'Wi-Fi', 'purifierKey', 1)}${row('Winix, Blueair, Dyson, Shark', 'Uses the remote\'s IR codes.', 'IR', 'addIrTest', 2)}${no('Coway', "Only talks to Coway's cloud. Not offered yet.", 3)}${no('Honeywell', 'No remote or local control found yet.', 4)}</div><button class="link" style="align-self:flex-start" ${act('toast', 'Opens your email app. Nothing is sent automatically.')}>Brand missing? Tell us (opens email, nothing sent automatically)</button>`); };
 
 /* Add, Xiaomi: the key (token). Found on the LAN by its hello reply; the key itself only lives in Xiaomi's account. */
