@@ -95,6 +95,8 @@ export function NameRoomStep(props: NameRoomStepProps): ReactElement {
       largeTitle
       onBack={props.onBack}
       scroll
+      // The Room name field is last: keep it above the keyboard while a room is being made.
+      keepEndInView={creating}
       footer={
         <Column gap={4}>
           {error ? <ErrorLine text={t('add.saveFailed')} /> : null}

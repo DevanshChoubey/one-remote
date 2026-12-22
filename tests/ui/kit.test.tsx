@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { FlatList, Keyboard, StyleSheet } from 'react-native';
 import type { StyleProp } from 'react-native';
 import { ThemeProvider } from '@/theme';
 import { Button, Card, Chip, EmptyState, Screen, Toggle, Txt } from '@/ui';
@@ -101,6 +101,59 @@ describe('ui kit', () => {
     );
     expect(within(screen.getByTestId('screen-scroll')).queryByText('Home head')).toBeNull();
     expect(screen.getByText('Home head')).toBeTruthy();
+  });
+
+  // keepEndInView: when the keyboard opens the list scrolls to its end, so a last field stays above
+  // it; without the option no keyboard listener is added, and the listener goes with the screen.
+  it('Screen keepEndInView scrolls to the end when the keyboard opens', async () => {
+    const remove = jest.fn();
+    const handlers: Record<string, () => void> = {};
+    const fake = ((event: string, handler: () => void) => {
+      handlers[event] = handler;
+      return { remove };
+    }) as unknown as typeof Keyboard.addListener;
+    const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(fake);
+    const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+    try {
+      const view = await render(
+        wrap(
+          <Screen scroll keepEndInView>
+            <Txt>body</Txt>
+          </Screen>,
+        ),
+      );
+      scrollToEnd.mockClear();
+      expect(handlers.keyboardDidShow).toBeDefined();
+      handlers.keyboardDidShow?.();
+      expect(scrollToEnd).toHaveBeenCalledWith({ animated: true });
+      await view.unmount();
+      expect(remove).toHaveBeenCalled();
+    } finally {
+      addListener.mockRestore();
+      scrollToEnd.mockRestore();
+    }
+  });
+
+  it('Screen without keepEndInView adds no keyboard listener and does not scroll', async () => {
+    const addListener = jest.spyOn(Keyboard, 'addListener');
+    const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+    try {
+      await render(
+        wrap(
+          <Screen scroll>
+            <Txt>body</Txt>
+          </Screen>,
+        ),
+      );
+      await fireEvent(screen.getByTestId('screen-scroll'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 240 } },
+      });
+      expect(addListener).not.toHaveBeenCalledWith('keyboardDidShow', expect.anything());
+      expect(scrollToEnd).not.toHaveBeenCalled();
+    } finally {
+      addListener.mockRestore();
+      scrollToEnd.mockRestore();
+    }
   });
 
   it('Screen content fills the height, so a fill EmptyState can centre in it', async () => {

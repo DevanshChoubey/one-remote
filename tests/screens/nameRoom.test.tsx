@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { FlatList } from 'react-native';
 import { t } from '@/i18n';
 import { NameRoomStep } from '@/screens/add/NameRoomStep';
 import type { NameRoomStepProps } from '@/screens/add/NameRoomStep';
@@ -44,6 +45,44 @@ describe('NameRoomStep', () => {
     await fireEvent.press(screen.getByLabelText('Living room'));
     expect(screen.getByLabelText('Living room').props.accessibilityState.selected).toBe(true);
     expect(screen.getByLabelText(t('add.newRoom')).props.accessibilityState.selected).toBe(false);
+  });
+
+  // The first device: with no rooms the Room name field is the last thing on the page, under the
+  // name. When the keyboard lifts the page (the list shrinks) the list scrolls to its end, so the
+  // field stays above the keyboard; the Done button is in the lifted footer.
+  it('scrolls the Room name field into view above the keyboard when there are no rooms', async () => {
+    const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+    try {
+      const s = makeServices();
+      await renderWith(s, <NameRoomStep draft={draft} suggestedName="AC" onDone={jest.fn()} />);
+      await screen.findByLabelText(t('add.roomName'));
+      scrollToEnd.mockClear();
+      const list = screen.getByTestId('screen-scroll');
+      await fireEvent(list, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 240 } },
+      });
+      expect(scrollToEnd).toHaveBeenCalled();
+      expect(screen.getByLabelText(t('common.done'))).toBeTruthy();
+    } finally {
+      scrollToEnd.mockRestore();
+    }
+  });
+
+  it('leaves the scroll alone when a room is picked and no room is being made', async () => {
+    const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+    try {
+      const s = makeServices();
+      await s.store.upsertRoom(room('r1', 'Bedroom', 0));
+      await renderWith(s, <NameRoomStep draft={draft} suggestedName="AC" onDone={jest.fn()} />);
+      await screen.findByLabelText('Bedroom');
+      const list = screen.getByTestId('screen-scroll');
+      await fireEvent(list, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 240 } },
+      });
+      expect(scrollToEnd).not.toHaveBeenCalled();
+    } finally {
+      scrollToEnd.mockRestore();
+    }
   });
 
   it('focuses the name on entry', async () => {
