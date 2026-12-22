@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { FlatList, KeyboardAvoidingView } from 'react-native';
+import { FlatList, Keyboard, KeyboardAvoidingView } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '@/i18n';
@@ -46,6 +47,11 @@ export interface ScreenProps {
    * stays fixed while `scroll` content moves.
    */
   header?: ReactNode;
+  /**
+   * With `scroll`: keeps the end of the content in view as the keyboard lifts the page (the list
+   * shrinks) or the content grows, so a field at the bottom stays above the keyboard.
+   */
+  keepEndInView?: boolean;
 }
 
 const ONE_PAGE = [0];
@@ -153,6 +159,18 @@ export function Screen(props: ScreenProps): ReactElement {
   const theme = useTheme();
   const header = headerOf(props, theme.touch.min);
   const gutter = theme.space(4);
+  const list = useRef<FlatList<number>>(null);
+  const keepEnd = !!props.scroll && !!props.keepEndInView;
+  const revealEnd = (): void => {
+    if (keepEnd) list.current?.scrollToEnd({ animated: true });
+  };
+  useEffect(() => {
+    if (!keepEnd) return undefined;
+    const sub = Keyboard.addListener('keyboardDidShow', () =>
+      list.current?.scrollToEnd({ animated: true }),
+    );
+    return () => sub.remove();
+  }, [keepEnd]);
   let content: ReactElement;
   if (props.bare) {
     content = (
@@ -168,12 +186,15 @@ export function Screen(props: ScreenProps): ReactElement {
           // A one-row FlatList is the scroll container available outside the primitives. Only
           // the content scrolls; the header above it stays fixed.
           <FlatList
+            ref={list}
             style={{ flex: 1 }}
             contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: theme.space(2) }}
             data={ONE_PAGE}
             keyExtractor={(n) => String(n)}
             renderItem={() => <Column gap={4}>{props.children}</Column>}
             keyboardShouldPersistTaps="handled"
+            onLayout={revealEnd}
+            onContentSizeChange={revealEnd}
             testID="screen-scroll"
           />
         ) : (
